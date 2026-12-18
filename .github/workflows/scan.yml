@@ -45,5 +45,5 @@ jobs:
           if [ -n "${{ inputs.domains }}" ]; then
             [ "${{ matrix.shard }}" = "0" ] && python shop_scan.py --domains "${{ inputs.domains }}" --run-type adhoc || true
           else
-            python shop_scan.py --mode "${MODE:-new}" --shard ${{ matrix.shard }} --shards 10 --workers 3 --run-type "$([ "${MODE:-new}" = new ] && echo baseline || echo ${MODE})"
+            python shop_scan.py --mode "${MODE:-new}" --shard ${{ matrix.shard }} --shards 10 --workers 2 --run-type "$([ "${MODE:-new}" = new ] && echo baseline || echo ${MODE})"
           fi

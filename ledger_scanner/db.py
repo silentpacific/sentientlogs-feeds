@@ -22,7 +22,7 @@ def _rpc(name: str, payload: dict, attempts: int = 4):
             headers={"apikey": config.SUPABASE_SERVICE_KEY,
                      "Authorization": f"Bearer {config.SUPABASE_SERVICE_KEY}",
                      "Content-Type": "application/json"},
-            json=payload, timeout=120,
+            json=payload, timeout=300,
         )
         if r.ok:
             return r.json() if r.text else None

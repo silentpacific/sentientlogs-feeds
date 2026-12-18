@@ -61,20 +61,24 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=6000)
     ap.add_argument("--workers", type=int, default=30)
     a = ap.parse_args()
-    rows = db._rpc("shop_probe_targets", {"p_shard": a.shard, "p_shards": a.shards, "p_limit": a.limit}) or []
-    domains = [r["domain"] for r in rows]
-    print(f"{len(domains)} sites to check", flush=True)
-    batch, found, done = [], 0, 0
-    with ThreadPoolExecutor(max_workers=a.workers) as ex:
-        for res in ex.map(probe, domains):
-            batch.append(res)
-            done += 1
-            if len(batch) >= 100:
-                found += db._rpc("shop_probe_save", {"p_rows": batch}) or 0
-                batch = []
-                print(f"{done}/{len(domains)} checked, {found} new Shopify stores", flush=True)
-    if batch:
-        found += db._rpc("shop_probe_save", {"p_rows": batch}) or 0
+    found, done = 0, 0
+    while done < a.limit:  # the database hands out up to 1,000 sites per request; keep asking until none are left
+        rows = db._rpc("shop_probe_targets", {"p_shard": a.shard, "p_shards": a.shards, "p_limit": min(1000, a.limit - done)}) or []
+        domains = [r["domain"] for r in rows]
+        if not domains:
+            break
+        print(f"{len(domains)} sites to check", flush=True)
+        batch = []
+        with ThreadPoolExecutor(max_workers=a.workers) as ex:
+            for res in ex.map(probe, domains):
+                batch.append(res)
+                done += 1
+                if len(batch) >= 100:
+                    found += db._rpc("shop_probe_save", {"p_rows": batch}) or 0
+                    batch = []
+                    print(f"{done} checked, {found} new Shopify stores", flush=True)
+        if batch:
+            found += db._rpc("shop_probe_save", {"p_rows": batch}) or 0
     print(f"done: {done} checked, {found} new Shopify stores")
     return 0
 
