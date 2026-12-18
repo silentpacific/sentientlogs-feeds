@@ -1,0 +1,49 @@
+name: scan
+# Reads Australian Shopify stores' public catalogue feeds (products.json, collections.json, meta.json, sitemaps) into
+# the SentientLogs database. Obeys robots.txt for SentientLogsBot, 2 seconds between requests to any one site.
+#   new:    stores never scanned, every 3 hours until there are none left
+#   weekly: every store, once a week (the job runs daily and picks the stores not scanned for 6 days)
+#   daily:  stores on a customer's watchlist
+on:
+  schedule:
+    - cron: "17 */3 * * *"   # new
+    - cron: "41 17 * * *"    # weekly (03:11 Adelaide)
+    - cron: "23 19 * * *"    # daily  (05:53 Adelaide)
+  workflow_dispatch:
+    inputs:
+      mode: { description: "new | weekly | daily", required: true, default: "new" }
+      domains: { description: "comma-separated domains (overrides mode)", required: false, default: "" }
+permissions:
+  contents: read
+concurrency:
+  group: scan-${{ github.event.schedule || inputs.mode }}
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install requests
+      - name: Scan
+        run: |
+          MODE="${{ inputs.mode }}"
+          case "${{ github.event.schedule }}" in
+            "17 */3 * * *") MODE=new ;;
+            "41 17 * * *") MODE=weekly ;;
+            "23 19 * * *") MODE=daily ;;
+          esac
+          if [ -n "${{ inputs.domains }}" ]; then
+            [ "${{ matrix.shard }}" = "0" ] && python shop_scan.py --domains "${{ inputs.domains }}" --run-type adhoc || true
+          else
+            python shop_scan.py --mode "${MODE:-new}" --shard ${{ matrix.shard }} --shards 10 --run-type "${MODE:-new}"
+          fi
