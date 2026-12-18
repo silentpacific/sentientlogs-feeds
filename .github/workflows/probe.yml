@@ -1,0 +1,28 @@
+name: find stores
+# Checks Australian shop sites from the discovery list for Shopify (robots.txt + /meta.json, no AI) and adds the
+# Shopify ones to the database for the weekly scan. Every 6 hours until the list is used up.
+on:
+  schedule:
+    - cron: "5 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: probe
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install requests
+      - run: python probe.py --shard ${{ matrix.shard }} --shards 10 --limit 6000
