@@ -32,17 +32,25 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--domains", default="", help="comma-separated; empty = all Shopify stores")
     ap.add_argument("--run-type", default="adhoc")
-    ap.add_argument("--workers", type=int, default=10)
+    ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--mode", default="", help="new | weekly | daily (ignored when --domains is given)")
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--shards", type=int, default=1)
-    ap.add_argument("--limit", type=int, default=100000)
+    ap.add_argument("--limit", type=int, default=3)
     a = ap.parse_args()
+    if a.workers != 1 or a.shards != 1 or a.shard != 0 or not 1 <= a.limit <= 3 or a.mode not in ("", "weekly"):
+        ap.error("Sprint 1 pilot: weekly only, one worker, no sharding, 1–3 stores")
     domains = [d.strip().lower() for d in a.domains.split(",") if d.strip()] or None
+    if domains and len(domains) > a.limit:
+        ap.error("Too many explicit domains for pilot")
     if domains:
         targets = db._rpc("shop_targets", {"p_domains": domains}) or []
     else:
         targets = db._rpc("shop_targets_v2", {"p_mode": a.mode or "weekly", "p_shard": a.shard, "p_shards": a.shards, "p_limit": a.limit}) or []
+    targets = targets[:a.limit]
+    if domains and set(domains) != {t["domain"] for t in targets}:
+        print("One or more requested domains did not pass pilot eligibility; no scan performed.")
+        return 1
     if not targets:
         print("no stores to scan")
         return 0
@@ -57,14 +65,14 @@ def main() -> int:
             print(json.dumps(res, default=str))
     db._rpc("shop_finish_run", {"p_run_id": run_id, "p_stats": {
         "stores_done": sum(r["status"] in ("complete", "below_threshold") for r in results),
-        "stores_failed": sum(r["status"] == "failed" for r in results),
-        "stores_skipped": sum(r["status"] not in ("complete", "below_threshold", "failed") for r in results),
+        "stores_failed": sum(r["status"] in ("failed", "partial") for r in results),
+        "stores_skipped": sum(r["status"] not in ("complete", "below_threshold", "failed", "partial") for r in results),
         "requests_total": sum(r.get("requests", 0) for r in results),
         "bytes_total": sum(r.get("bytes", 0) for r in results),
         "rate_limited_total": sum(r.get("rate_limited", 0) for r in results)}})
-    failed = sum(r["status"] == "failed" for r in results)
+    failed = sum(r["status"] not in ("complete", "below_threshold") for r in results)
     print(f"done: {len(results) - failed} ok, {failed} failed")
-    return 0  # single-store failures are recorded in the database; they don't fail the job
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
